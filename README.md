@@ -1,183 +1,207 @@
-## 缺陷检测VLM
+# Defect VLM 缺陷检测项目
 
-### 整体目录结构
-```
-VLM-Defect-Inspection/        <-- Git 仓库根目录 (Root)
-├── pyproject.toml            <-- 配置文件
-├── uv.lock
-├── README.md
-├── .gitignore
-│
-├── defect_vlm/               <-- Python 源码包 (Package)
-│   ├── __init__.py  
-│   ├── data_preprocess/      <-- 数据预处理
-│   │   ├── concat_image.py
-│   │   ├── get_negative_bbox_from_gt.py
-│   │   ├── get_positive_bbox_from_gt.py
-│   │   ├── split_train_val_coco.py
-│   │   ├── split_train_val_yolo.py
-│   │   ├── bbox_converter
-│   │   │   ├── csvmask2Rect.py
-│   │   │   └── mask2Rect.py
-│   │   ├── bbox_converter
-│   │   │   ├── labelme2coco.py
-│   │   │   ├── xmlme2coco.py
-│   │   │   └── yolo2coco.py
-│   │
-│   ├── pe/              <-- 提示词工程相关
-│   │   ├── save_prompt.py
-│   │   ├── build_sft_dataset.py
-│   │   ├── prompt_text.py
-│   │   └── prompts.py
-│   │
-│   ├── sandbox/         <-- 一次性的实验脚本
-│   │   └── ...
-│   │
-│   └──tools/            <-- 独立脚本如绘图、可视化等
-│       └── ...
-│
-├── scripts/                  <-- 启动脚本
-│   └── train.sh
-│
-├── label/
-└── outputs/
+## 项目简介
+
+本项目聚焦于工业缺陷检测中的视觉语言模型（VLM）与级联检测（Cascade Detection）融合方案。项目目标是构建一套从数据预处理、提示词工程、API 打标、VLM 推理、YOLO 检测到半监督数据飞轮的完整研发流程。
+
+主要功能包括：
+- 多源缺陷图像与区域候选框数据预处理
+- 将缺陷检测任务转换为 VLM 可处理的多图多通道推理输入
+- 通过 LLM / VLM API 生成高质量打标数据集
+- YOLO 目标检测结果与 VLM 判断结果进行融合、评估与阈值过滤
+- 半监督与数据飞轮训练流程探索
+
+---
+
+## 目录结构
+
+```text
+├── main.py                  # 简单入口示例脚本
+├── pyproject.toml           # 项目配置与依赖
+├── requirements.txt         # 备用依赖列表
+├── README.md                # 本说明文档
+├── defect_vlm/              # 核心源码包
+│   ├── cascade/             # 级联检测、VLM 输入构造与推理脚本
+│   ├── core/                # 通用核心组件与算法实现
+│   ├── data_preprocess/     # 数据预处理与转换脚本
+│   ├── flywheel/            # 半监督 / 数据飞轮相关流程
+│   ├── flywheel_data/       # 飞轮数据处理与转换脚本
+│   ├── module/              # 模型与网络定义
+│   ├── multi_stream/        # 多流 YOLO 推理与融合评估
+│   ├── paper_plots/         # 论文绘图与分析脚本
+│   ├── pe/                  # 提示词工程与 SFT 数据构建
+│   ├── sandbox/             # 实验、调试与临时代码
+│   ├── semi/                # 半监督相关脚本
+│   ├── sft/                 # MS-Swift 数据集转换与构建
+│   ├── tools/               # 独立工具脚本
+│   └── utils/               # 工具函数与配置管理
+├── scripts/                 # 运行与训练脚本
+├── label/                   # 标签与数据集结构示例
+└── output/                  # 训练/推理结果输出目录
 ```
 
-### 数据集
-```
-defect_datasets_raw/        <-- 原始数据集图像
-├── paint_stripe/           <-- 条纹光漆面数据集
-│   ├── images                  # 一次性脚本
-│   ├── labels_yolo
-│   
+> 说明：仓库当前主要以 `defect_vlm/` 为核心代码包，`legacy/` 目录保留历史脚本，`label/` 与 `output/` 为数据与结果存储位置。
 
-defect_datasets_vlm/        <-- 用于微调VLM的数据集，只存储了region proposal
-├── paint_stripe_gt_positive/           <-- 从标注的数据集里构造的正样本
-├── paint_stripe_gt_negative/           <-- 从标注的数据集里构造的负样本
-│  
+---
 
-/data/ZS/defect_dataset/7_swift_dataset        <-- 转化为ms-swift格式的数据集，里面模型的回答都是教师模型的
-/data/ZS/defect_dataset/8_model_reponse        <-- 调用模型进行推理得到的结果，里面模型的回答都是学生型的
+## 环境要求与安装
 
-```
+推荐 Python 3.10 及以上。项目依赖写在 `pyproject.toml` 中，关键依赖如下：
 
-### 数据预处理流程
-1. 将原始数据集中的图像和标注转换为 COCO 格式
-```
-defect-vlm/defect_vlm/data_preprocess/label_converter
+- `matplotlib>=3.10.8`
+- `opencv-python>=4.12.0.88`
+- `pillow>=12.0.0`
+- `requests>=2.32.5`
+- `tqdm>=4.67.1`
+
+安装方式：
+
+```powershell
+python -m pip install -U pip
+python -m pip install -r requirements.txt
 ```
 
-2. 将数据集划分为训练集和验证集
-```
-defect-vlm/defect_vlm/data_preprocess/split_train_val_coco.py
-```
+或者使用 `pyproject.toml`：
 
-3. 将单通道灰度图拼接为三通道伪BGR图像
-```
-defect-vlm/defect_vlm/data_preprocess/concat_image.py
+```powershell
+python -m pip install -e .
 ```
 
-4. 从标注的缺陷框中提取正样本
-```
-defect-vlm/defect_vlm/data_preprocess/get_positive_bbox_from_gt.py
-```
+如果你使用虚拟环境，请先激活：
 
-5. 从标注的缺陷框中提取两类负样本
-```
-defect-vlm/defect_vlm/data_preprocess/get_negative_bbox_from_gt.py
-
-defect-vlm/defect_vlm/data_preprocess/get_rectification_bbox_from_gt.py
+```powershell
+& .\.venv\Scripts\Activate.ps1
 ```
 
-6. 拼接获得2*2全局图像和2*2的局部图像
+---
+
+## 快速上手
+
+### 1. 数据预处理
+
+一般 workflow 为：
+
+1. 原始标注转换为 COCO/YOLO 格式
+2. 划分训练集与验证集
+3. 将灰度图拼接为伪 BGR 图像
+4. 从标注中提取正/负样本
+5. 生成 VLM 输入及 MS-Swift 推理数据集
+
+常用脚本：
+
+- `defect_vlm/data_preprocess/label_converter/` — 多种标注格式转 COCO
+- `defect_vlm/data_preprocess/split_train_val_coco.py` — COCO 数据集切分
+- `defect_vlm/data_preprocess/concat_image.py` — 单通道拼接为 3 通道
+- `defect_vlm/data_preprocess/get_positive_bbox_from_gt.py` — 提取正样本
+- `defect_vlm/data_preprocess/get_negative_bbox_from_gt.py` — 提取负样本
+- `defect_vlm/data_preprocess/get_rectification_bbox_from_gt.py` — 提取校准负样本
+- `defect_vlm/data_preprocess/composite_images_from_gt.py` — 构造全局与局部拼图
+
+示例命令：
+
+```powershell
+python defect_vlm/data_preprocess/concat_image.py --input-dir data/raw --output-dir data/rgb
+python defect_vlm/data_preprocess/split_train_val_coco.py --coco-json data/annotations.json --out-dir data/split
 ```
-defect-vlm/defect_vlm/data_preprocess/composite_images_from_gt.py
+
+### 2. 提示词工程与 API 打标
+
+该项目支持将多图多模态缺陷检测任务构建为 LLM/VLM 打标流程，典型脚本包括：
+
+- `defect_vlm/pe/call_api.py` — 批量调用接口、异步控制、断点续跑
+- `defect_vlm/pe/build_api_request_teacher.py` — 构建教师模型 API 请求
+- `defect_vlm/pe/build_api_request_student.py` — 构建学生模型 API 请求
+- `defect_vlm/pe/split_api_reponse_tea.py` / `split_api_reponse_stu.py` — 解析并筛选 API 返回结果
+- `defect_vlm/pe/clean_sft_dataset.py` — 清洗生成的 SFT 训练数据
+- `defect_vlm/pe/sample_test_from_val.py` — 从验证集生成抽样测试集
+
+### 3. 级联检测与 VLM 推理
+
+核心级联流程集中在 `defect_vlm/cascade/`：
+
+- `infer_yolo.py` — 多流 YOLO 推理
+- `build_vlm_message.py` — 将 YOLO 结果与图像构建为 VLM 消息输入
+- `batch_infer_preds_vllm.py` / `batch_infer_preds_probs.py` — 批量推理并保存结果
+- `exp1_cascade_metrics.py` — 级联结果指标计算
+
+推荐流程：先运行 YOLO 推理，保存候选框 JSON，然后构造 VLM 输入并进行批量推理。
+
+### 4. 多流融合与评估
+
+多流融合相关代码在 `defect_vlm/multi_stream/`：
+
+- `convert_official_to_custom.py` — 将官方 YOLO 输出转为自定义融合格式
+- `decision_fusion.py` — soft-NMS / 决策融合
+- `compute_fusion_metric.py` — 融合结果评估
+- `inference_official.py` — 官方 PR/Map 评估（推荐仅用于指标计算）
+
+建议评估策略：
+
+1. 先使用官方推理脚本获取标准 mAP
+2. 转换成自定义 JSON 格式
+3. 使用融合脚本生成最终融合结果
+4. 用融合评估脚本计算 mAP@0.5、mAP@0.75、mAP@[0.5:0.95]
+
+---
+
+## 当前功能与进度
+
+### 已实现
+- 数据预处理脚本：COCO 转换、数据集切分、灰度图拼接、正/负样本提取、复合图像构造
+- 提示词工程脚本：多图提示词构建、API 请求生成、API 返回过滤、错误样本重试、SFT 数据构造
+- 训练与评估脚本：MS-Swift 数据集转换、推理结果保存、混淆矩阵与指标计算、模型效果分析
+- 级联检测：多流 YOLO 推理、NMS 融合、VLM 输入构造、logits 指标计算
+- 半监督与飞轮：批量推理、决策融合、阈值过滤、VLM 判断结果提取与过滤
+
+### 进行中 / 待完善
+- 数据飞轮：阶段性阈值过滤、迭代半监督训练、EMA 融合、连续迭代推理
+- 代码清理：部分实验脚本仍保留在 `legacy/` 或 `sandbox/` 中，后续可进一步整理
+
+---
+
+## 常见脚本说明
+
+### Python 入口
+
+`main.py` 为一个简单入口示例：
+
+```powershell
+python main.py
 ```
 
-### 提示词工程流程
+### 训练脚本
 
-### TODO 已完成
-- [x] 数据预处理脚本
-    - [x] 将不同格式的标注转换为 COCO 格式的脚本
-    - [x] 将数据集划分为训练集和验证集的脚本
-    - [x] 将单通道灰度图拼接为三通道伪BGR图像的脚本
-    - [x] 从标注的缺陷框中提取正样本的脚本
-    - [x] 从标注的缺陷框中提取两类负样本的脚本
-- [x] 提示词工程脚本
-    - [x] 撰写多图推理的提示词
-    - [x] 将多图推理的提示词和数据集构成调用API的SFT格式数据集
-    - [x] 编写调用api进行打标的脚本，打标输入放在4_api_request目录下，打标结果放在5_api_response目录下
-    - [x] 编写对打标结果进行过滤、筛选其中错误样本的脚本
-        - [x] 对api返回结果进行解析，并判断是否符合要求
-        - [x] 将模型的返回结果分成两部分，没问题的直接保存到6_sft_dataset，不符合要求的样本，保存到4_api_request/retry
-        - [x] 对于4_api_request/retry中的样本，重新调用打标脚本，生成新的结果，保存到5_api_response/retry中
-        - [x] 重复上述流程，直到没有错误样本为止
-    - [x] 从val里面抽取一部分数据，用于选择教师模型
-    - [x] 调用api进行打标
-    - [x] 修改/data/ZS/defect_dataset/4_api_request/test /data/ZS/defect_dataset/5_api_response/test /data/ZS/defect_dataset/backup/5_api_response 里面对于rectification项sample_type的名称
-    - [x] 查看打标结果，看下错误的数量及原因。(原因：缺陷名称有的是Bulge，有的是bulge；回复的json字符串里面有的有转义字符，可以通过json.loads(strict=False)来解决该问题)
-    - [x] 分析下重复打标的原因，将/data/ZS/defect_dataset/5_api_response/test里面打标的id进行矫正，并看是否和/data/ZS/defect_dataset/4_api_request/test有所重复。（012_pos200_neg150_rect150和012_pos400_neg300_rect300里面不是完全重复的，因为前者用的是random.shuffle，后者用的是random.sample）
-    - [x] 撰写可视化脚本，根据打标得到的结果，对打标结果和对应图像进行可视化
-    - [x] 编写评估脚本，对打标结果进行评估，绘制混淆矩阵，计算准确率、召回率、F1分数等指标
-    - [x] 将gpt5.1、5.2的500条打标结果融入到test里面
-    - [x] 测试gpt5.1 5.2 qwen3.5 以及8b模型的打标结果
-    - [x] 用新的提示词生成对应的sft文件，并简单测试下效果（抽样一部分人工看一下）
-    - [x] 整理下目前打标的这部分数据，作为第二章的对比实验
-    - [x] 将数据集里面的none统一改成background, 从/data/ZS/defect_dataset/4_api_request/student/train开始
-    - [x] 根据测试结果进行大规模打标
-    - [x] 将打标结果进行分析，抽一部分看看效果
-- [x] 训练脚本
-    - [x] train/val/test数据集转化为ms-swift格式的脚本
-    - [x] 读取ms-swift格式数据集中的数据，调用模型进行推理，并保存推理结果的脚本
-    - [x] 评估脚本，绘制混淆矩阵，计算准确率、召回率、F1
-    - [x] 评估下不同模型的效果
-    - [x] 微调模型的代码
-    - [x] 合并权重，并评估模型效果的代码
+项目中 `scripts/` 目录包含训练启动脚本，可根据实际环境改写。
 
-- [x] 级联检测脚本
-    - [x] 设置数据切分的脚本，保持源数据不变，单独切出来一个未标注的数据
-    - [x] 恢复多流主干网络
-    - [x] 在验证集上进行推理yolo得到结果（存储为json格式的bbox即可）
-    - [x] 对两个模型的推理结果进行NMS，保存为json格式
-    - [x] 构造VLM需要的输入
-        - [x] 沿通道方向拼接图像(/data/ZS/defect_dataset/1_paint_rgb/stripe_phase012/images下面有所有已经拼接好伪rgb图像)
-        - [x] 抠出来bbox。读取fusion.json里面的bbox，并将他们从4个不同光源的图像上抠出来，保存为新的图像。同时存储一个json文件。记录下每个样本的id、bbox坐标、先验类别等信息。
-        - [x] 画框+拼图（根据上一步保存的json，拼接图像，同时在全局图像上画框。同步保存一个新的json文件，记录下每个样本的id、bbox坐标、先验类别等信息。）
-        - [x] 构造成为ms swift需要的推理格式（根据前一步保存的json文件和提示词，直接转化为ms swift需要的输入的格式）
-    - [x] 融入VLM进行推理，将VLM的推理结果保存起来，同时保存logits
-    - [x] 撰写根据logits计算各项指标的代码
+### 级联与融合执行示例
 
-- [x] 半监督训练
-    - [x] 用row3和col3对数据进行批量推理，并保存相应的结果到json中
-    - [x] 对两个json结果进行决策融合
-    - [x] 让VLM进行判断
-    - [x] 对判断的结果进行过滤
-        - [x] 在验证集上，只看yolo进行fusion之后的结果，计算出不同阈值下的R，确定th_l以及th_h
-        - [x] 提取VLM的判断结果，舍弃掉推理过程、提示词、log_probs，只留下和检测任务相关的信息
-        - [x] 根据th_l和th_h对VLM的判断结果进行过滤，舍弃掉小于th_l的样本，保留大于th_h的样本，对于介于th_l和th_h之间的样本，以VLM的判断结果为准
-        - [x] 去看yolo的源码，看下怎么安排数据集的结构来适应源码的修改比较好。
-        - [x] 添加类别权重和实例级别权重（具体操作方式待定）
-    - [x] 修改损失函数，重新训练yolo
+```powershell
+python defect_vlm/cascade/infer_yolo.py --config config/your_config.yaml --out-dir outputs/yolo_preds
+python defect_vlm/cascade/build_vlm_message.py --data-root data/your_dataset --input-json outputs/yolo_preds/fusion.json --output-jsonl outputs/vlm_input.jsonl --prompt-json config/prompt.json --prompt-idx 0
+python defect_vlm/cascade/batch_infer_preds_vllm.py --input-path outputs/vlm_input.jsonl --output-path outputs/vlm_out.jsonl --model-path models/vllm
+```
 
-- [ ] 数据飞轮
-    - [x] 修改 `flywheel/batch_infer_preds_probs.py` 推理方式，从transformer改成vllm，参考 `https://github.com/modelscope/ms-swift/blob/main/examples/infer/demo.py`
+> 说明：具体命令参数请参照各脚本内部的 `argparse` 描述。
 
-    1. [x]从无标注的数据中抽取chunk1，送入yolo_gt进行检测，得到yolo_preds_bbox
-    2. [x]计算P95和R75，得到th_l和th_h
-    3. [x]过滤th_l，保留th_h，利用VLM处于两个阈值之间的yolo_gt的预测结果进行推理
-    4. [x]提取VLM的判断结果
-    5. [x]根据VLM的判断结果，配合YOLO输出的置信度，分配类别权重gamma和实例权重beta，并设置半监督损失的权重alpha
-    6. [x]进行半监督训练，得到yolo_iter1_temp
-    7. [x]EMA融合yolo_gt和yolo_iter1_temp，得到yolo_iter1
-    8. [ ]yolo_iter1推理chunk1+chunk2，得到yolo_preds_bbox
-    9. [ ]重复2~8，同时更新半监督损失的权重alpha
+---
 
+## 贡献与扩展
 
-## yolo推理结果的评估
-YOLO本身画PR曲线里面坑比较多，训练时候绘制出来的PR曲线和我们自己手写推理再绘制PR曲线的结果不一致，所以强烈建议（是必须）采用如下策略，可以获得最为准确得PR值：
-- 绘制单流主干网络的PR曲线，采用 `/data/ZS/defect-vlm/defect_vlm/multi_stream/inference_official.py`，可以得到map@0.5和map@[0.5:0.95]的结果
-- 得到单流主干网络的推理结果后，调用`/data/ZS/defect-vlm/defect_vlm/multi_stream/convert_official_to_custom.py`，将官方的推理结果转化为我们自定义的json格式，然后调用`nms_fusion.py`或者`decision_fusion.py`进行融合，得到融合两个子网络的结果，最后调用`/data/ZS/defect-vlm/defect_vlm/multi_stream/compute_fusion_metric.py`计算融合后的map@0.5和map@0.75和map@[0.5:0.95]的结果
-- 做数据飞轮的时候，推理看都别看`inference_official.py`，用`/data/ZS/v11_input/inference.py`进行推理，阈值卡一个0.1，得到两个子网络的结果之后再去用`decision_fusion.py`进行融合（可以只用softNMS）。因为这一步要的是“准确”，所以先用0.15阈值过滤一批，再用`decision_fusion.py`里面自带的NMS进行过滤。
-- 说白了就是，只有计算网络指标的时候才考虑`inference_official.py`，其他时候都用我们自己写的`inference.py`。
+欢迎在此基础上继续完善：
 
+- 补充更完整的提示词模板与多轮对话策略
+- 将打标流程适配更多 VLM / LLM API
+- 增加模型融合策略与实例级别权重机制
+- 提炼飞轮迭代流程，完成多轮半监督训练
 
+如果你要贡献代码，建议先阅读 `defect_vlm/` 目录下的脚本，按照当前目录结构扩展新模块，避免将新逻辑直接添加到 `legacy/` 或 `sandbox/`。
+
+---
+
+## 附录
+
+- `pyproject.toml`：项目元数据与依赖定义
+- `requirements.txt`：辅助依赖安装列表
+- `README.md`：当前文档
+
+如需了解某个脚本的参数与行为，请直接打开对应 Python 文件查看 `argparse` 定义。
