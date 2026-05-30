@@ -9,7 +9,6 @@ import matplotlib.pyplot as plt
 import matplotlib.font_manager as fm
 
 def load_and_process_data(json_path):
-    # 此处逻辑与你原代码一致，保持不变
     with open(json_path, 'r', encoding='utf-8') as f:
         data = json.load(f)
     
@@ -49,18 +48,19 @@ def save_individual_plots(json_path, output_dir, simsun_path, times_path):
     """
     将数据集的各项特征分布单独保存为独立的图片
     """
-    FONT_SIZE = 10.5 
+    # ★ 使用你满意的放大字号
+    BASE_FONT_SIZE = 42
     
     if not os.path.exists(simsun_path): raise FileNotFoundError(f"找不到中文字体: {simsun_path}")
     if not os.path.exists(times_path): raise FileNotFoundError(f"找不到英文字体: {times_path}")
 
-    font_zh = fm.FontProperties(fname=simsun_path, size=FONT_SIZE)
-    font_en = fm.FontProperties(fname=times_path, size=FONT_SIZE)
+    # ★ 严格按照绝对路径加载字体，完全无视系统的缺失
+    font_zh = fm.FontProperties(fname=simsun_path, size=BASE_FONT_SIZE)
+    font_en = fm.FontProperties(fname=times_path, size=BASE_FONT_SIZE)
+    font_ticks = fm.FontProperties(fname=times_path, size=BASE_FONT_SIZE - 2) # 刻度稍微小一点
 
     plt.rcParams['axes.unicode_minus'] = False
     plt.rcParams['mathtext.fontset'] = 'stix' 
-    plt.rcParams['xtick.labelsize'] = FONT_SIZE
-    plt.rcParams['ytick.labelsize'] = FONT_SIZE
 
     print("正在加载并解析 JSON 数据...")
     train_stats, val_stats = load_and_process_data(json_path)
@@ -71,7 +71,7 @@ def save_individual_plots(json_path, output_dir, simsun_path, times_path):
     datasets = [('train', '训练集', train_stats), ('val', '验证集', val_stats)]
     ACADEMIC_BLUE = '#1f77b4'
     
-    # 定义要画的图表类型清单
+    # 恢复为你最原始的任务列表，不再加任何花哨的包裹
     plot_tasks = [
         ('center', '缺陷中心空间分布', '$y$'),
         ('size', '缺陷尺寸分布', '$h$'),
@@ -86,17 +86,18 @@ def save_individual_plots(json_path, output_dir, simsun_path, times_path):
         w, h = np.array(stats['w']), np.array(stats['h'])
         
         for task_id, title_zh, ylabel in plot_tasks:
-            # 单图尺寸设置：宽3.5英寸，高2.8英寸，非常适合LaTeX拼图
-            fig, ax = plt.subplots(figsize=(3.5, 2.8), dpi=300)
+            # ★ 采用放大的画布尺寸 (7.5, 6)
+            fig, ax = plt.subplots(figsize=(7.5, 6), dpi=300)
             
             if task_id == 'center':
-                ax.scatter(xc, yc, s=2, alpha=0.3, color=ACADEMIC_BLUE)
+                ax.scatter(xc, yc, s=15, alpha=0.3, color=ACADEMIC_BLUE, edgecolors='none')
                 ax.set_xlim(0, 1)
                 ax.set_ylim(1, 0)
+                # 使用明确的 fontproperties 绑定绝对路径字体
                 ax.set_xlabel(f'{prefix_zh}{title_zh}', fontproperties=font_zh)
                 ax.set_ylabel(ylabel, fontproperties=font_en)
             elif task_id == 'size':
-                ax.scatter(w, h, s=2, alpha=0.3, color=ACADEMIC_BLUE)
+                ax.scatter(w, h, s=15, alpha=0.3, color=ACADEMIC_BLUE, edgecolors='none')
                 ax.set_xlim(0, 1)
                 ax.set_ylim(0, 1)
                 ax.set_xlabel(f'{prefix_zh}{title_zh}', fontproperties=font_zh)
@@ -105,14 +106,26 @@ def save_individual_plots(json_path, output_dir, simsun_path, times_path):
                 # 直方图
                 data_dict = {'x': xc, 'y': yc, 'w': w, 'h': h}
                 data = data_dict[task_id]
-                ax.hist(data, bins=50, color=ACADEMIC_BLUE, alpha=0.7, edgecolor='black', linewidth=0.5)
+                ax.hist(data, bins=50, color=ACADEMIC_BLUE, alpha=0.7, edgecolor='black', linewidth=1.5)
                 ax.set_xlim(0, 1)
                 ax.set_xlabel(f'{prefix_zh}{title_zh}', fontproperties=font_zh)
-                # 移除了物理量子标题，让图面更纯粹
+                ax.set_ylabel(ylabel, fontproperties=font_en)
             
-            # 保存单图，命名规则：train_x.png, val_h.png 等
-            save_path = os.path.join(output_dir, f'{split_name}_{task_id}.png')
-            plt.savefig(save_path, bbox_inches='tight', dpi=300)
+            # 美化边框
+            ax.spines['right'].set_visible(False)
+            ax.spines['top'].set_visible(False)
+            ax.spines['left'].set_linewidth(1.5)
+            ax.spines['bottom'].set_linewidth(1.5)
+            ax.tick_params(width=1.5, length=6)
+            
+            # ★ 遍历每一个刻度，强行将字体绑定为本地的 Times New Roman
+            for label in ax.get_xticklabels() + ax.get_yticklabels():
+                label.set_fontproperties(font_ticks)
+            
+            # 保存
+            plt.tight_layout()
+            save_path = os.path.join(output_dir, f'{split_name}_{task_id}.pdf')
+            plt.savefig(save_path, bbox_inches='tight', dpi=600)
             plt.close()
             print(f"✅ 已保存单图: {save_path}")
 

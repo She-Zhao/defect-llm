@@ -1,6 +1,6 @@
 """
 计算消融实验中不同微调策略下，各类缺陷 Precision 和 Recall 的对比图
-(优化为紧凑版，适合双图并排，剔除背景类)
+(优化为大画布缩放版，适合双图并排，严格绑定本地字体路径)
 """
 import os
 import numpy as np
@@ -21,7 +21,7 @@ def parse_vlm_metrics_txt(filepath):
         
         if start_parsing:
             parts = line.strip().split()
-            # 【修改点 1】：去掉了 'background'
+            # 去掉了 'background'
             if len(parts) >= 5 and parts[0] in ['breakage', 'inclusion', 'crater', 'bulge', 'scratch', 'run']:
                 class_name = parts[0]
                 precision = float(parts[1])
@@ -37,7 +37,26 @@ def plot_multi_method_comparison(
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
 
-    # 【修改点 2】：移除了背景的映射
+    # 验证字体路径是否存在
+    if not os.path.exists(zh_font_path): raise FileNotFoundError(f"找不到中文字体: {zh_font_path}")
+    if not os.path.exists(times_font_path): raise FileNotFoundError(f"找不到英文字体: {times_font_path}")
+
+    # ==========================================
+    # 1. 严格使用绝对路径定义各部分字号与字体
+    # ==========================================
+    BASE_FONT_SIZE = 21
+    LEGEND_FONT_SIZE = 15
+    ANNOTATE_SIZE = 13  # 柱子上的具体数值，略小一点防止重叠
+    
+    font_zh = fm.FontProperties(fname=zh_font_path, size=BASE_FONT_SIZE)
+    font_en = fm.FontProperties(fname=times_font_path, size=BASE_FONT_SIZE)
+    font_ticks = fm.FontProperties(fname=times_font_path, size=BASE_FONT_SIZE - 2)
+    font_legend = fm.FontProperties(fname=zh_font_path, size=LEGEND_FONT_SIZE)
+    font_anno = fm.FontProperties(fname=times_font_path, size=ANNOTATE_SIZE)
+
+    # 仅保留这一个全局设置，去除负号显示bug
+    plt.rcParams['axes.unicode_minus'] = False
+
     class_map = {
         'breakage': '破损', 
         'inclusion': '漆渣', 
@@ -54,20 +73,7 @@ def plot_multi_method_comparison(
     for method_name, filepath in methods_dict.items():
         parsed_data[method_name] = parse_vlm_metrics_txt(filepath)
 
-    # 【修改点 3】：字号微调，适应更小的画布
-    AXIS_LABEL_SIZE = 14
-    TICK_SIZE = 12
-    LEGEND_SIZE = 11
-    ANNOTATE_SIZE = 9  # 数据标签略微缩小，防止溢出
-
-    font_en_label = fm.FontProperties(fname=times_font_path, size=AXIS_LABEL_SIZE)
-    font_en_tick = fm.FontProperties(fname=times_font_path, size=TICK_SIZE)
-    font_en_anno = fm.FontProperties(fname=times_font_path, size=ANNOTATE_SIZE)
-    font_zh_tick = fm.FontProperties(fname=zh_font_path, size=TICK_SIZE)
-    font_zh_legend = fm.FontProperties(fname=zh_font_path, size=LEGEND_SIZE)
-
-    plt.rcParams['mathtext.fontset'] = 'stix'
-
+    # 学术经典配色
     COLORS = ['#4DBBD5', '#00A087', '#3C5488', '#F39B7F', '#E64B35']
     
     x = np.arange(len(classes_zh))
@@ -76,12 +82,14 @@ def plot_multi_method_comparison(
     width = total_width / num_methods 
 
     def draw_and_save_bar_chart(metric_key, ylabel, save_filename):
-        # 【修改点 4】：画布调整为 9x4.5，更方正紧凑，完美适合左右排版
-        fig, ax = plt.subplots(figsize=(7, 4.5), dpi=300)
+        # ==========================================
+        # 2. 大画布设定与画图逻辑
+        # ==========================================
+        # 设定为 (9, 6)，宽度充足，缩放后字体依然清晰
+        fig, ax = plt.subplots(figsize=(9, 6), dpi=300)
 
         rects_list = []
         method_names = list(methods_dict.keys())
-        
         offsets = [ (i - num_methods/2 + 0.5) * width for i in range(num_methods) ]
 
         for i, method_name in enumerate(method_names):
@@ -89,48 +97,68 @@ def plot_multi_method_comparison(
             
             rects = ax.bar(x + offsets[i], data_values, width, 
                            label=method_name, 
-                           color=COLORS[i], alpha=0.9, edgecolor='white')
+                           color=COLORS[i], alpha=0.9, edgecolor='white', linewidth=1.0)
             rects_list.append(rects)
 
+        # 标注柱子上的具体数值
         def autolabel(rects):
             for rect in rects:
                 height = rect.get_height()
                 if height > 0:
                     ax.annotate(f'{height:.3f}',
                                 xy=(rect.get_x() + rect.get_width() / 2, height),
-                                xytext=(0, 2),  
+                                xytext=(0, 3),  
                                 textcoords="offset points",
                                 ha='center', va='bottom', rotation=90, 
-                                fontproperties=font_en_anno, color='#333333')
+                                fontproperties=font_anno, color='#333333')
 
         for rects in rects_list:
             autolabel(rects)
 
+        # ==========================================
+        # 3. 字体强制绑定与边框美化 (顶刊规范)
+        # ==========================================
+        # X轴汉字类别
         ax.set_xticks(x)
-        ax.set_xticklabels(classes_zh, fontproperties=font_zh_tick)
+        ax.set_xticklabels(classes_zh, fontproperties=font_zh)
         
-        ax.set_ylabel(ylabel, fontproperties=font_en_label)
+        # Y轴英文标题
+        ax.set_ylabel(ylabel, fontproperties=font_en)
+        
+        # 强制遍历Y轴刻度数字，绑定为 Times New Roman
         for label in ax.get_yticklabels():
-            label.set_fontproperties(font_en_tick)
+            label.set_fontproperties(font_ticks)
             
+        # 隐藏右侧与顶部边框
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
+        
+        # 加粗左侧和底部边框与刻度
+        ax.spines['left'].set_linewidth(1.5)
+        ax.spines['bottom'].set_linewidth(1.5)
+        ax.tick_params(width=1.5, length=6)
+        
+        # 添加淡网格线辅助对齐
         ax.grid(axis='y', linestyle='--', alpha=0.3)
         
-        ax.set_ylim(0, 1.00) # 留出空间给 90 度旋转的标签
+        # Y轴留出极大空间(1.20)给 90 度旋转的数据标签和顶部的图例
+        ax.set_ylim(0, 1.25) 
 
-        # 【修改点 5】：图例折成 3 列（ncol=3），位置略微上移，防止遮挡图表
-        ax.legend(frameon=True, prop=font_zh_legend, loc='upper center', 
-                  bbox_to_anchor=(0.5, 1.25), ncol=3)
+        # 图例折成 3 列（ncol=3），挂在图表正上方
+        ax.legend(frameon=True, prop=font_legend, loc='upper center', 
+                  bbox_to_anchor=(0.5, 1.05), ncol=3, framealpha=0.9, edgecolor='gray')
 
         plt.tight_layout()
+        
+        # 统一保存为高质量 PDF 矢量图 (学术最佳实践)
         save_path = os.path.join(output_dir, save_filename)
-        plt.savefig(save_path, bbox_inches='tight')
+        plt.savefig(save_path, bbox_inches='tight', dpi=600)
         plt.close()
         print(f"✅ 已成功保存紧凑版图像: {save_path}")
 
-    draw_and_save_bar_chart(metric_key='P', ylabel='Precision', save_filename='Ablation_Precision_Comparison.png')
-    draw_and_save_bar_chart(metric_key='R', ylabel='Recall', save_filename='Ablation_Recall_Comparison.png')
+    # 将后缀由 png 改为了 pdf
+    draw_and_save_bar_chart(metric_key='P', ylabel='Precision', save_filename='Ablation_Precision_Comparison.pdf')
+    draw_and_save_bar_chart(metric_key='R', ylabel='Recall', save_filename='Ablation_Recall_Comparison.pdf')
 
 
 if __name__ == "__main__":

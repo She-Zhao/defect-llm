@@ -1,5 +1,6 @@
 """
 计算半监督训练相较于GT训练各个缺陷指标的提升情况
+(优化为大画布缩放版，适合双图并排，严格绑定本地字体路径)
 """
 import os
 import numpy as np
@@ -31,6 +32,10 @@ def plot_class_comparison(
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
 
+    # 验证字体路径是否存在
+    if not os.path.exists(zh_font_path): raise FileNotFoundError(f"找不到中文字体: {zh_font_path}")
+    if not os.path.exists(times_font_path): raise FileNotFoundError(f"找不到英文字体: {times_font_path}")
+
     # 1. 解析数据
     base_data = parse_metrics_txt(baseline_txt)
     ours_data = parse_metrics_txt(ours_txt)
@@ -51,23 +56,21 @@ def plot_class_comparison(
     ours_m50 = [ours_data.get(c, {}).get('map50', 0) for c in classes_en]
     ours_m95 = [ours_data.get(c, {}).get('map95', 0) for c in classes_en]
 
-    # 2. 字体与样式精细化设置
-    AXIS_LABEL_SIZE = 14
-    TICK_SIZE = 13
-    LEGEND_SIZE = 12
-    ANNOTATE_SIZE = 10  # 柱子上方的数据标签字号
+    # ==========================================
+    # 2. 严格使用绝对路径定义各部分字号与字体
+    # ==========================================
+    BASE_FONT_SIZE = 21
+    LEGEND_FONT_SIZE = 15
+    ANNOTATE_SIZE = 13  # 柱子上方的数据标签字号
 
-    # 英文与数字专属字体 (Times New Roman)
-    font_en_label = fm.FontProperties(fname=times_font_path, size=AXIS_LABEL_SIZE)
-    font_en_tick = fm.FontProperties(fname=times_font_path, size=TICK_SIZE)
-    font_en_anno = fm.FontProperties(fname=times_font_path, size=ANNOTATE_SIZE)
-    
-    # 中文专属字体 (宋体)
-    font_zh_tick = fm.FontProperties(fname=zh_font_path, size=TICK_SIZE)
-    font_zh_legend = fm.FontProperties(fname=zh_font_path, size=LEGEND_SIZE)
+    font_zh = fm.FontProperties(fname=zh_font_path, size=BASE_FONT_SIZE)
+    font_en = fm.FontProperties(fname=times_font_path, size=BASE_FONT_SIZE)
+    font_ticks = fm.FontProperties(fname=times_font_path, size=BASE_FONT_SIZE - 2)
+    font_legend = fm.FontProperties(fname=zh_font_path, size=LEGEND_FONT_SIZE)
+    font_anno = fm.FontProperties(fname=times_font_path, size=ANNOTATE_SIZE)
 
-    # 【核心魔法】启用 STIX 引擎处理数学/英文混排，视觉等效于 Times New Roman
-    plt.rcParams['mathtext.fontset'] = 'stix'
+    # 仅保留这一个全局设置，去除负号显示bug
+    plt.rcParams['axes.unicode_minus'] = False
 
     # 配色：Baseline 蓝色，Ours 红色
     COLOR_BASE = '#4DBBD5'  
@@ -80,18 +83,18 @@ def plot_class_comparison(
     # 3. 内部绘图函数 (绘制单张独立图像)
     # ==========================================
     def draw_and_save_bar_chart(data_base, data_ours, ylabel, save_filename):
-        # 创建单张图，比例适中偏宽，适合论文排版
-        fig, ax = plt.subplots(figsize=(6, 4.5), dpi=300)
+        # 设定为 (9, 6)，宽度充足，缩放后字体依然清晰
+        fig, ax = plt.subplots(figsize=(9, 6), dpi=300)
 
-        # 绘制柱状图 (注意 label 中通过 $\mathrm{...}$ 强制渲染为新罗马字体)
+        # 绘制柱状图，加上白色边框提升质感
         rects1 = ax.bar(x - width/2, data_base, width, 
-                        label=r'Baseline', 
-                        color=COLOR_BASE, alpha=0.9, edgecolor='white')
+                        label='Baseline', 
+                        color=COLOR_BASE, alpha=0.9, edgecolor='white', linewidth=1.0)
         rects2 = ax.bar(x + width/2, data_ours, width, 
-                        label=r'Ours (静态半监督)', 
-                        color=COLOR_OURS, alpha=0.9, edgecolor='white')
+                        label='Ours (静态半监督)', 
+                        color=COLOR_OURS, alpha=0.9, edgecolor='white', linewidth=1.0)
 
-        # 在柱子上方标注精确数值
+        # 在柱子上方标注精确数值 (加入 rotation=90 防止大字号重叠)
         def autolabel(rects):
             for rect in rects:
                 height = rect.get_height()
@@ -100,57 +103,72 @@ def plot_class_comparison(
                                 xy=(rect.get_x() + rect.get_width() / 2, height),
                                 xytext=(0, 3),  # 垂直偏移3个点
                                 textcoords="offset points",
-                                ha='center', va='bottom',
-                                fontproperties=font_en_anno, color='#333333')
+                                ha='center', va='bottom', rotation=90, 
+                                fontproperties=font_anno, color='#333333')
 
         autolabel(rects1)
         autolabel(rects2)
 
+        # ==========================================
+        # 4. 字体强制绑定与边框美化 (顶刊规范)
+        # ==========================================
         # X 轴：中文类别
         ax.set_xticks(x)
-        ax.set_xticklabels(classes_zh, fontproperties=font_zh_tick)
+        ax.set_xticklabels(classes_zh, fontproperties=font_zh)
         
         # Y 轴：英文字母标签
-        ax.set_ylabel(ylabel, fontproperties=font_en_label)
+        ax.set_ylabel(ylabel, fontproperties=font_en)
+        
+        # 强制遍历Y轴刻度数字，绑定为 Times New Roman
         for label in ax.get_yticklabels():
-            label.set_fontproperties(font_en_tick)
+            label.set_fontproperties(font_ticks)
             
+        # 隐藏右侧与顶部边框
         ax.spines['top'].set_visible(False)
         ax.spines['right'].set_visible(False)
+        
+        # 加粗左侧和底部边框与刻度
+        ax.spines['left'].set_linewidth(1.5)
+        ax.spines['bottom'].set_linewidth(1.5)
+        ax.tick_params(width=1.5, length=6)
+        
+        # 添加淡网格线辅助对齐
         ax.grid(axis='y', linestyle='--', alpha=0.3)
         
-        # 扩大 Y 轴上限，留出空间放图例和数据标签
+        # 扩大 Y 轴上限，留出空间放垂直的数据标签和图例
         max_val = max(max(data_base), max(data_ours))
-        ax.set_ylim(0, max_val * 1.2)
+        ax.set_ylim(0, max_val * 1.25)
 
         # 添加图例：置于正上方中心
-        ax.legend(frameon=True, prop=font_zh_legend, loc='upper center', 
-                  bbox_to_anchor=(0.5, 1.12), ncol=2)
+        ax.legend(frameon=True, prop=font_legend, loc='upper center', 
+                  bbox_to_anchor=(0.5, 1.12), ncol=2, framealpha=0.9, edgecolor='gray')
 
         plt.tight_layout()
+        
+        # 保存为高质量 PDF 矢量图
         save_path = os.path.join(output_dir, save_filename)
-        plt.savefig(save_path, bbox_inches='tight')
+        plt.savefig(save_path, bbox_inches='tight', dpi=600)
         plt.close()
-        print(f"✅ 已独立保存图像: {save_filename}")
+        print(f"✅ 已成功保存高质量对比图像: {save_path}")
 
     # ==========================================
-    # 4. 生成两张独立图片
+    # 5. 生成两张独立图片 (后缀已改为 .pdf)
     # ==========================================
     draw_and_save_bar_chart(
         base_m50, ours_m50, 
         ylabel='mAP@50', 
-        save_filename=f'{network_name}_class_improvement_map50.png'
+        save_filename=f'{network_name}_class_improvement_map50.pdf'
     )
     
     draw_and_save_bar_chart(
         base_m95, ours_m95, 
         ylabel='mAP@50:95', 
-        save_filename=f'{network_name}_class_improvement_map50_95.png'
+        save_filename=f'{network_name}_class_improvement_map50_95.pdf'
     )
 
 
 if __name__ == "__main__":
-    OUTPUT_DIR = '/data/ZS/defect-vlm/output/figures/静态伪标签'
+    OUTPUT_DIR = '/data/ZS/defect-vlm/output/figures/静态伪标签分析'
     TIMES_FONT_PATH = '/data/ZS/defect-vlm/defect_vlm/paper_plots/fonts/times.ttf'
     ZH_FONT_PATH = '/data/ZS/defect-vlm/defect_vlm/paper_plots/fonts/simsun.ttc' 
 
@@ -162,17 +180,10 @@ if __name__ == "__main__":
 
     # 1. 绘制横向光 (YOLO_h) 的两张独立图像
     plot_class_comparison(
-        baseline_txt=TXT_V_BASELINE, 
-        ours_txt=TXT_V_OURS, 
+        baseline_txt=TXT_H_BASELINE, 
+        ours_txt=TXT_H_OURS, 
         output_dir=OUTPUT_DIR, 
-        network_name='YOLO_v', 
+        network_name='YOLO_h', 
         times_font_path=TIMES_FONT_PATH, 
         zh_font_path=ZH_FONT_PATH
     )
-
-    # 2. 绘制纵向光 (YOLO_v) 各类别提升对比 (确保文件路径存在后再解除注释)
-    # plot_class_comparison(
-    #     TXT_V_BASELINE, TXT_V_OURS, 
-    #     output_dir=OUTPUT_DIR, save_filename='plot_class_improvement_v.png',
-    #     network_name='YOLO_v', times_font_path=TIMES_FONT_PATH, zh_font_path=ZH_FONT_PATH
-    # )
